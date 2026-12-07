@@ -346,10 +346,10 @@ body.dragging #dropHint { display: flex; }
           <option value="6">6 winners</option>
           <option value="8">8 winners</option>
           <option value="10">10 winners</option>
-          <option value="0">No limit: keep spinning</option>
+          <option value="0">Until the wheel is empty</option>
         </select>
       </label>
-      <p class="hint">The clicker's Next button spins the wheel, then closes the winner pop-up. Once this many winners have been picked, or the wheel is empty, Next goes to the next slide. With no limit, click the slide outside the wheel, then press Next. Back goes to the previous slide. Click the wheel once first: until then, PowerPoint gets the clicker.</p>
+      <p class="hint">In the slideshow, Next (the clicker, a click or the arrow keys) spins the wheel, then closes the winner pop-up. Once this many winners have been picked, or the wheel is empty, Next goes to the next slide. Back goes to the previous slide.</p>
     </div>
 
     <div class="set-group">
@@ -1384,14 +1384,76 @@ function goSlide(next) {
     });
   } catch { fail(); }
 }
+// Should Next stay on this wheel (spin, or close the winner), rather than go to the next slide?
+function nextStaysHere() {
+  if (spin || pending || !winModal.classList.contains('hidden')) return true;
+  if (isModalOpen() || !slices.length) return false;
+  const limit = parseInt(S().slideshowWinners, 10) || 0;
+  return !limit || spinsThisVisit < limit;
+}
 function showNext() {
   if (spin) return;
   if (!winModal.classList.contains('hidden')) { $('#winActions .btn.primary')?.click(); return; }
   if (isModalOpen()) return;
   if (pending) { finalize(S().removal !== 'none'); return; } // no pop-up: Next ends the celebration
-  const limit = parseInt(S().slideshowWinners, 10) || 0;
-  if (!slices.length || (limit && spinsThisVisit >= limit)) { goSlide(true); return; }
+  if (!nextStaysHere()) { goSlide(true); return; }
   startSpin();
+}
+
+// Until the wheel has been clicked, PowerPoint keeps the clicker, so Next moves the slideshow past the
+// wheel. The wheel keeps running after its slide is left and can see which slide is showing, so when
+// the slideshow leaves it too soon it jumps straight back and does what Next would have done here.
+let homeSlide = null; // { id, index } of this wheel's slide: the one showing when the wheel opened
+let watchTimer = 0, watchBusy = false, lastSlideId = null, jumpingBack = false, noSlideCount = 0;
+function jumpBack() {
+  if (!nextStaysHere()) return;
+  jumpingBack = true;
+  const doc = Office.context.document;
+  const done = ok => { jumpingBack = false; if (ok) { lastSlideId = homeSlide.id; showNext(); } };
+  try {
+    doc.goToByIdAsync(homeSlide.id, Office.GoToType.Slide, r => {
+      if (r.status !== 'succeeded') { done(false); return; }
+      // Only carry on if the slideshow is still running (not ended with Esc meanwhile)
+      doc.getActiveViewAsync(v => done(v.status === 'succeeded' && v.value === 'read' && inShow()));
+    });
+  } catch { done(false); }
+}
+function currentSlide(cb) {
+  try {
+    Office.context.document.getSelectedDataAsync(Office.CoercionType.SlideRange, r => {
+      const s = r.status === 'succeeded' && r.value && r.value.slides && r.value.slides[0];
+      cb(s ? { id: s.id, index: s.index } : null);
+    });
+  } catch { cb(null); }
+}
+function watchSlides(on) {
+  clearInterval(watchTimer);
+  lastSlideId = null; noSlideCount = 0;
+  if (!on) return;
+  watchTimer = setInterval(() => {
+    if (watchBusy || jumpingBack) return;
+    watchBusy = true;
+    currentSlide(now => {
+      watchBusy = false;
+      if (jumpingBack || !inShow()) return;
+      if (!now) {
+        // After the last slide, PowerPoint's black "end of slide show" screen has no current slide
+        if (homeSlide && lastSlideId === homeSlide.id && ++noSlideCount === 2) jumpBack();
+        return;
+      }
+      noSlideCount = 0;
+      if (!homeSlide) homeSlide = now;
+      if (now.id === homeSlide.id) {
+        homeSlide.index = now.index; // in case slides were moved
+        if (lastSlideId !== null && lastSlideId !== homeSlide.id) spinsThisVisit = 0; // arrived at this wheel
+        lastSlideId = now.id;
+        return;
+      }
+      const leftForward = lastSlideId === homeSlide.id && now.index > homeSlide.index;
+      lastSlideId = now.id;
+      if (leftForward) jumpBack();
+    });
+  }, 80);
 }
 document.addEventListener('keydown', e => {
   if (!inShow() || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -2182,8 +2244,10 @@ function startAddin() {
         setTimeout(() => { try { window.focus(); document.body.focus({ preventScroll: true }); } catch {} }, 300);
       }
       else if (!state.entries.length) showPanel(true);
+      watchSlides(read);
     };
     try {
+      currentSlide(s => { if (s && !homeSlide) homeSlide = s; }); // the slide this wheel is on
       doc.getActiveViewAsync(r => { if (r.status === 'succeeded') setView(r.value); });
       doc.addHandlerAsync(Office.EventType.ActiveViewChanged, e => setView(e.activeView));
     } catch {}
