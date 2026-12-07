@@ -177,6 +177,8 @@ input[type="range"] { accent-color: var(--pink); width: 100%; }
 /* Inside a PowerPoint slide (add-in): no full screen or wheel menu; in the slideshow, no panel button either */
 body.addin #fullscreenBtn, body.addin #wheelSelect, body.addin #closeBtn { display: none !important; }
 body.addin-read #panelBtn { display: none !important; }
+body:not(.addin) .addin-only { display: none !important; }
+body.addin:focus { outline: none; }
 @keyframes fadeIn { from { opacity: 0; } }
 .win-card {
   position: relative; width: min(820px, 92vw); padding: 36px 32px 30px; border-radius: 28px; text-align: center; overflow: hidden;
@@ -330,6 +332,17 @@ body.dragging #dropHint { display: flex; }
         </select>
       </label>
       <label class="check" id="spreadRow"><input type="checkbox" data-setting="spreadDuplicates"> Spread repeated names around the wheel</label>
+    </div>
+
+    <div class="set-group addin-only">
+      <h3>In the slideshow</h3>
+      <label class="field"><span class="lbl">After a winner, the clicker's Next button</span>
+        <select data-setting="slideshowNext">
+          <option value="slide">Goes to the next slide</option>
+          <option value="spin">Spins again</option>
+        </select>
+      </label>
+      <p class="hint">Next spins the wheel, then closes the winner pop-up. Click the wheel once first: until then, PowerPoint gets the clicker. Back goes to the previous slide.</p>
     </div>
 
     <div class="set-group">
@@ -537,6 +550,7 @@ const DEFAULTS = {
   celebration: 'both',       // both | confetti | fireworks | none
   celebrationSeconds: 6,
   showPopup: true,
+  slideshowNext: 'slide',    // slide | spin: the clicker's Next after a winner (PowerPoint add-in)
   theme: 'carnival',
   showNames: true,
   magnifier: 'auto',         // auto | always | off
@@ -982,11 +996,13 @@ function spinProgress(t) {
   return k * (A / 2 + (1 - A) * (1 - Math.pow(1 - u, N + 1)) / (N + 1));
 }
 
+let spunThisVisit = false; // PowerPoint slideshow: has this slide's wheel been spun yet?
 function startSpin() {
   if (spin || isModalOpen()) return;
   if (pending && S().showPopup) return; // pop-up is about to appear
   if (pending) finalize(S().removal !== 'none');
   if (!slices.length) { toast('Add some names first!'); return; }
+  spunThisVisit = true;
   audio.init();
   const n = slices.length, seg = TAU / n;
   const winner = randInt(n);
@@ -1340,6 +1356,47 @@ $('#fullscreenBtn').onclick = () => {
 };
 hub.addEventListener('click', startSpin);
 canvas.addEventListener('click', startSpin);
+
+// PowerPoint slideshow. Once the wheel has been clicked, PowerPoint passes it the keyboard, so the
+// presentation clicker works the wheel: Next spins, then closes the winner pop-up, then goes to the
+// next slide (or spins again, per Settings). Back goes to the previous slide.
+// Clickers send Page Down / Page Up, or the arrow keys.
+const SHOW_NEXT = ['PageDown', 'ArrowRight', 'ArrowDown', 'Enter', ' ', 'n', 'N'];
+const SHOW_BACK = ['PageUp', 'ArrowLeft', 'ArrowUp', 'Backspace', 'p', 'P'];
+const inShow = () => document.body.classList.contains('addin-read');
+function goSlide(next) {
+  const doc = window.Office && Office.context && Office.context.document;
+  const fail = () => toast(`Click the slide outside the wheel, then press ${next ? 'Next' : 'Back'}`);
+  if (!doc || !doc.goToByIdAsync) { fail(); return; }
+  try {
+    doc.goToByIdAsync(next ? Office.Index.Next : Office.Index.Previous, Office.GoToType.Index, r => {
+      if (r.status === 'succeeded') spunThisVisit = false; else fail();
+    });
+  } catch { fail(); }
+}
+function showNext() {
+  if (spin) return;
+  if (!winModal.classList.contains('hidden')) { $('#winActions .btn.primary')?.click(); return; }
+  if (isModalOpen()) return;
+  if (pending) { finalize(S().removal !== 'none'); return; } // no pop-up: Next ends the celebration
+  if (!slices.length || (spunThisVisit && S().slideshowNext !== 'spin')) { goSlide(true); return; }
+  startSpin();
+}
+document.addEventListener('keydown', e => {
+  if (!inShow() || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!$('#importModal').classList.contains('hidden') || !$('#askModal').classList.contains('hidden')) return;
+  const next = SHOW_NEXT.includes(e.key), back = SHOW_BACK.includes(e.key);
+  if (!next && !back) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.repeat) return;
+  if (next) showNext();
+  else if (!spin && winModal.classList.contains('hidden')) goSlide(false);
+}, true);
+// In the slideshow, a click anywhere in the wheel's box spins it (not just on the wheel itself).
+document.addEventListener('click', e => {
+  if (inShow() && !e.target.closest('button, a, input, select, textarea, label, .modal, canvas')) startSpin();
+});
 
 document.addEventListener('keydown', e => {
   if (!winModal.classList.contains('hidden')) {
@@ -2087,6 +2144,7 @@ function boot() {
 // slideshow show just the wheel. While editing the slide, the side panel is one click away.
 function startAddin() {
   document.body.classList.add('addin');
+  document.body.tabIndex = -1; // focusable, so it can take the clicker's keys
   let started = false;
   const go = () => {
     if (started) return;
@@ -2106,7 +2164,12 @@ function startAddin() {
     const setView = view => {
       const read = view === 'read'; // 'read' = slideshow or reading view
       document.body.classList.toggle('addin-read', read);
-      if (read) showPanel(false);
+      if (read) {
+        showPanel(false);
+        spunThisVisit = false;
+        // Ask for the keyboard so the clicker reaches the wheel. PowerPoint may refuse until it's clicked.
+        setTimeout(() => { try { window.focus(); document.body.focus({ preventScroll: true }); } catch {} }, 300);
+      }
       else if (!state.entries.length) showPanel(true);
     };
     try {
