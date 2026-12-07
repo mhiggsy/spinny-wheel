@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:type="ContentApp">
+  <Id>303bc5ea-5967-43f6-aec2-b65a0c9aa172</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Spinny Wheel!</ProviderName>
+  <DefaultLocale>en-GB</DefaultLocale>
+  <DisplayName DefaultValue="Spinny Wheel!" />
+  <Description DefaultValue="A spinning name picker with a drumroll and a celebration, right on your slide. Each wheel keeps its own names in the presentation." />
+  <IconUrl DefaultValue="https://mhiggsy.github.io/spinny-wheel/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://mhiggsy.github.io/spinny-wheel/icon-80.png" />
+  <SupportUrl DefaultValue="https://mhiggsy.github.io/spinny-wheel/" />
+  <AppDomains>
+    <AppDomain>https://mhiggsy.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Presentation" />
+  </Hosts>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://mhiggsy.github.io/spinny-wheel/index.html" />
+    <RequestedWidth>960</RequestedWidth>
+    <RequestedHeight>540</RequestedHeight>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <AllowSnapshot>true</AllowSnapshot>
+</OfficeApp>
