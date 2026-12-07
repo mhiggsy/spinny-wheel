@@ -70,7 +70,7 @@ header.top { display: flex; align-items: center; justify-content: space-between;
 #wheelBox::before {
   content: ""; position: absolute; inset: -7%; border-radius: 50%; z-index: 0;
   background: radial-gradient(circle, rgba(255,210,63,.32), rgba(255,77,109,.12) 45%, transparent 70%);
-  filter: blur(12px); animation: breathe 4s ease-in-out infinite;
+  animation: breathe 4s ease-in-out infinite; will-change: transform, opacity;
 }
 body.spinning #wheelBox::before { animation-duration: .5s; }
 @keyframes breathe { 0%,100% { opacity: .55; transform: scale(.97); } 50% { opacity: 1; transform: scale(1.03); } }
@@ -170,7 +170,8 @@ input[type="range"] { accent-color: var(--pink); width: 100%; }
 .hint { font-size: .78rem; color: var(--muted); margin-top: -4px; }
 
 /* ---------- Modals ---------- */
-.modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(5,0,15,.62); backdrop-filter: blur(5px); animation: fadeIn .3s ease; }
+/* No backdrop blur: the wheel keeps glowing behind the pop-up, and re-blurring the whole screen every frame is slow */
+.modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(5,0,15,.74); animation: fadeIn .3s ease; }
 .modal.hidden { display: none; }
 .ask-dialog { max-width: 460px; }
 .ask-dialog p { font-size: 1.05rem; margin: 0 0 18px; }
@@ -700,11 +701,59 @@ function sizeWheel() {
   const s = Math.max(220, Math.floor(Math.min(r.width - 20, (r.height - 20) / 1.05))); // room for the pointer
   wheelBox.style.width = wheelBox.style.height = s + 'px';
   document.documentElement.style.setProperty('--wheel', s + 'px');
-  dpr = Math.min(2, window.devicePixelRatio || 1);
+  // Sharp on high-DPI screens, but capped: every frame redraws the whole canvas, and on PCs without
+  // graphics acceleration the cost grows with the pixel count.
+  dpr = Math.min(2, window.devicePixelRatio || 1, MAX_WHEEL_PX / s);
   P = Math.round(s * dpr);
   canvas.width = canvas.height = P;
   C = P / 2; RO = C * 0.965; RIM = C * 0.075; R = RO - RIM;
+  renderStatic();
   renderFace();
+}
+const MAX_WHEEL_PX = 1600;
+
+// The parts of the wheel that never move are drawn once, into images, instead of every frame:
+// the drop shadow and gold rim, the bulbs (lit and unlit) and the magnifier's box.
+const under = document.createElement('canvas'), bulbLit = document.createElement('canvas'),
+  bulbOff = document.createElement('canvas'), reelBox = document.createElement('canvas');
+let drawKey = '';
+function renderStatic() {
+  drawKey = '';
+  under.width = under.height = P;
+  const g = under.getContext('2d');
+  g.save();
+  g.beginPath(); g.arc(C, C, RO, 0, TAU);
+  g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = C * 0.07; g.shadowOffsetY = C * 0.025;
+  g.fillStyle = '#4a2700'; g.fill();
+  g.restore();
+  const rg = g.createLinearGradient(0, 0, P, P);
+  rg.addColorStop(0, '#fff3b0'); rg.addColorStop(0.3, '#f5b700'); rg.addColorStop(0.55, '#a8730a');
+  rg.addColorStop(0.8, '#ffd24a'); rg.addColorStop(1, '#8a5a00');
+  g.beginPath(); g.arc(C, C, RO, 0, TAU); g.arc(C, C, R, 0, TAU, true);
+  g.fillStyle = rg; g.fill('evenodd');
+  g.lineWidth = Math.max(1, C * 0.008);
+  g.strokeStyle = 'rgba(60,30,0,.55)';
+  g.beginPath(); g.arc(C, C, RO, 0, TAU); g.stroke();
+
+  const br = RIM * 0.27, glowR = br * 2.8, bs = Math.ceil(glowR * 2) + 2, bc = bs / 2;
+  bulbLit.width = bulbLit.height = bulbOff.width = bulbOff.height = bs;
+  let b = bulbLit.getContext('2d');
+  const glow = b.createRadialGradient(bc, bc, 0, bc, bc, glowR);
+  glow.addColorStop(0, 'rgba(255,255,220,1)');
+  glow.addColorStop(0.35, 'rgba(255,230,120,.85)');
+  glow.addColorStop(1, 'rgba(255,200,60,0)');
+  b.fillStyle = glow; b.beginPath(); b.arc(bc, bc, glowR, 0, TAU); b.fill();
+  b.fillStyle = '#fffbe6'; b.beginPath(); b.arc(bc, bc, br, 0, TAU); b.fill();
+  b = bulbOff.getContext('2d');
+  b.fillStyle = '#7d5a14'; b.beginPath(); b.arc(bc, bc, br, 0, TAU); b.fill();
+
+  const rw = R * 1.3, rh = R * 0.24, pad = Math.ceil(rh * 0.6);
+  reelBox.width = Math.ceil(rw) + pad * 2; reelBox.height = Math.ceil(rh) + pad * 2;
+  reelBox.pad = pad;
+  const r = reelBox.getContext('2d');
+  r.shadowColor = 'rgba(0,0,0,.6)'; r.shadowBlur = rh * 0.35; r.shadowOffsetY = rh * 0.06;
+  roundRectPath(r, pad, pad, rw, rh, rh * 0.35);
+  r.fillStyle = 'rgba(16,5,38,0.9)'; r.fill();
 }
 
 function hexLum(hex) {
@@ -739,6 +788,7 @@ function sliceColor(i, n, pal) {
 }
 
 function renderFace() {
+  drawKey = '';
   const size = Math.max(2, Math.ceil(R * 2));
   face.width = face.height = size;
   const c = size / 2, r = c;
@@ -829,12 +879,7 @@ function bulbOn(i, now) {
 function draw(now) {
   if (!P) return;
   ctx.clearRect(0, 0, P, P);
-  // drop shadow under the wheel
-  ctx.save();
-  ctx.beginPath(); ctx.arc(C, C, RO, 0, TAU);
-  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = C * 0.07; ctx.shadowOffsetY = C * 0.025;
-  ctx.fillStyle = '#4a2700'; ctx.fill();
-  ctx.restore();
+  ctx.drawImage(under, 0, 0); // drop shadow and gold rim
 
   // rotating face
   ctx.save();
@@ -853,40 +898,24 @@ function draw(now) {
     ctx.restore();
     slicePath(ctx, R, winnerSlice, n);
     ctx.lineJoin = 'round';
+    // glow: a wide soft stroke under the gold edge (a canvas shadow blur is far slower)
+    ctx.lineWidth = C * (0.03 + 0.04 * pulse); ctx.strokeStyle = 'rgba(255,210,63,0.28)';
+    ctx.stroke();
     ctx.lineWidth = C * 0.014; ctx.strokeStyle = '#ffd23f';
-    ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = C * 0.05 * (0.4 + pulse);
     ctx.stroke();
   }
   ctx.restore();
 
-  // golden rim
-  const rg = ctx.createLinearGradient(0, 0, P, P);
-  rg.addColorStop(0, '#fff3b0'); rg.addColorStop(0.3, '#f5b700'); rg.addColorStop(0.55, '#a8730a');
-  rg.addColorStop(0.8, '#ffd24a'); rg.addColorStop(1, '#8a5a00');
-  ctx.beginPath(); ctx.arc(C, C, RO, 0, TAU); ctx.arc(C, C, R, 0, TAU, true);
-  ctx.fillStyle = rg; ctx.fill('evenodd');
+  // inner edge of the rim, over the face
   ctx.lineWidth = Math.max(1, C * 0.008);
   ctx.strokeStyle = 'rgba(60,30,0,.55)';
   ctx.beginPath(); ctx.arc(C, C, R, 0, TAU); ctx.stroke();
-  ctx.beginPath(); ctx.arc(C, C, RO, 0, TAU); ctx.stroke();
 
   // marquee bulbs
-  const br = RIM * 0.27, bR = R + RIM / 2;
+  const bR = R + RIM / 2, bh = bulbLit.width / 2;
   for (let i = 0; i < BULBS; i++) {
     const a = -Math.PI / 2 + (i + 0.5) * TAU / BULBS;
-    const x = C + Math.cos(a) * bR, y = C + Math.sin(a) * bR;
-    if (bulbOn(i, now)) {
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, br * 2.8);
-      glow.addColorStop(0, 'rgba(255,255,220,1)');
-      glow.addColorStop(0.35, 'rgba(255,230,120,.85)');
-      glow.addColorStop(1, 'rgba(255,200,60,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(x, y, br * 2.8, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#fffbe6';
-    } else {
-      ctx.fillStyle = '#7d5a14';
-    }
-    ctx.beginPath(); ctx.arc(x, y, br, 0, TAU); ctx.fill();
+    ctx.drawImage(bulbOn(i, now) ? bulbLit : bulbOff, C + Math.cos(a) * bR - bh, C + Math.sin(a) * bR - bh);
   }
   drawReel();
 }
@@ -935,10 +964,8 @@ function drawReel() {
   const cw = rw / 2.3, fs0 = rh * 0.44, bg = '16,5,38';
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = rh * 0.35; ctx.shadowOffsetY = rh * 0.06;
+  ctx.drawImage(reelBox, x0 - reelBox.pad, y0 - reelBox.pad); // box and its shadow, drawn once
   roundRectPath(ctx, x0, y0, rw, rh, rh * 0.35);
-  ctx.fillStyle = `rgba(${bg},0.9)`; ctx.fill();
-  ctx.shadowColor = 'transparent';
   ctx.clip();
   ctx.fillStyle = 'rgba(255,210,63,.16)';
   if (spin) ctx.fillRect(C - cw / 2, y0, cw, rh); // window under the pointer
@@ -1045,7 +1072,9 @@ function frame(now) {
     if (idx !== spin.lastIdx) { spin.lastIdx = idx; onTick(now); }
     if (t >= 1) finishSpin();
   }
-  draw(now);
+  // At rest only the bulbs change (every 0.75 s), so only redraw when something has moved
+  const key = spin || winnerSlice >= 0 ? '' : `${rot}|${Math.floor(now / 750)}|${S().magnifier}|${slices.length}`;
+  if (!key || key !== drawKey) { draw(now); drawKey = key; }
   requestAnimationFrame(frame);
 }
 
@@ -2066,11 +2095,14 @@ const fx = (() => {
   const cv = $('#fx'), g = cv.getContext('2d');
   let W = 0, H = 0, parts = [], rockets = [], until = 0, style = 'none', raf = 0, last = 0, nextRocket = 0, nextRain = 0;
 
+  // Confetti and sparks look the same at normal resolution, and on a sharp full-screen display
+  // that's up to 4× fewer pixels to clear and redraw each frame.
+  let D = 1;
   function resize() {
-    const d = Math.min(2, window.devicePixelRatio || 1);
+    D = Math.min(1, window.devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
-    cv.width = W * d; cv.height = H * d;
-    g.setTransform(d, 0, 0, d, 0, 0);
+    cv.width = W * D; cv.height = H * D;
+    g.setTransform(D, 0, 0, D, 0, 0);
   }
   addEventListener('resize', resize);
   resize();
@@ -2157,14 +2189,15 @@ const fx = (() => {
         p.x += (p.vx + Math.sin(p.sway) * 0.8) * dt; p.y += p.vy * dt;
         p.r += p.vr * dt; p.flip += p.vf * dt;
         if (p.y > H + 40) { p.dead = true; continue; }
-        g.save();
-        g.translate(p.x, p.y); g.rotate(p.r); g.scale(1, Math.cos(p.flip));
+        // translate, rotate and flip in one step (save/restore per piece is slow)
+        const cs = Math.cos(p.r) * D, sn = Math.sin(p.r) * D, fl = Math.cos(p.flip);
+        g.setTransform(cs, sn, -sn * fl, cs * fl, p.x * D, p.y * D);
         g.fillStyle = p.color;
         if (p.round) { g.beginPath(); g.arc(0, 0, p.w / 2, 0, TAU); g.fill(); }
         else g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-        g.restore();
       }
     }
+    g.setTransform(D, 0, 0, D, 0, 0);
     g.save();
     g.globalCompositeOperation = 'lighter';
     for (const p of parts) {
