@@ -1828,18 +1828,25 @@ async function loadTeamMembers() {
   btn.disabled = true;
   try {
     const token = await graphToken();
-    const g = `https://graph.microsoft.com/v1.0/groups/${encodeURIComponent(teamCtx.groupId)}`;
-    const [members, owners] = await Promise.all([
-      graphAll(g + '/members?$select=id,displayName,givenName,surname,mail&$top=999', token),
-      graphAll(g + '/owners?$select=id&$top=999', token),
-    ]);
-    const ownerIds = new Set(owners.map(o => o.id));
-    const people = members
-      .filter(m => (!m['@odata.type'] || m['@odata.type'] === '#microsoft.graph.user') && !ownerIds.has(m.id) && m.displayName)
+    // The team's own member list (as in Teams' "Manage team"), which marks the owners. Class teams hide their
+    // group membership from apps, so the Microsoft 365 group's member list would show only the owners.
+    const all = await graphAll(`https://graph.microsoft.com/v1.0/teams/${encodeURIComponent(teamCtx.groupId)}/members`, token);
+    const people = all
+      .filter(m => m.displayName && !(m.roles || []).some(r => String(r).toLowerCase() === 'owner'))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
-    if (!people.length) { toast('This team has no members apart from its owners'); return; }
+    if (!people.length) {
+      toast(all.length ? `Microsoft 365 lists ${all.length} ${all.length === 1 ? 'person' : 'people'} in this team, and all are owners` : 'Microsoft 365 returned no members for this team');
+      return;
+    }
+    // Display names don't come split, so: "Surname, First" or "First Surname"
+    const split = n => {
+      const c = n.indexOf(',');
+      if (c > 0) return [n.slice(c + 1).trim().split(/\s+/)[0] || n, n.slice(0, c).trim()];
+      const w = n.trim().split(/\s+/);
+      return [w[0], w.slice(1).join(' ')];
+    };
     const rows = [['Name', 'First name', 'Surname', 'Email'],
-      ...people.map(p => [p.displayName, p.givenName || '', p.surname || '', p.mail || ''])];
+      ...people.map(p => [p.displayName, ...split(p.displayName), p.email || ''])];
     openImport(rows, teamCtx.name);
     $('#impFile').textContent = `${teamCtx.name}: ${plural(people.length, 'member')} (owners left out). Choose "First name" for first names only.`;
   } catch (e) {

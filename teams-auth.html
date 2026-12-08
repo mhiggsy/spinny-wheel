@@ -7,7 +7,7 @@
 <p id="msg">Signing in to read the team's members&hellip;</p>
 <script>
 const CLIENT_ID = "40e28f84-5b99-48d9-8179-8d394823f657";
-const SCOPE = 'https://graph.microsoft.com/GroupMember.Read.All';
+const SCOPE = 'https://graph.microsoft.com/TeamMember.Read.All';
 const REDIRECT = location.origin + location.pathname;
 const KEY = 'spinnyWheel.signin';
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
