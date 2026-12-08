@@ -177,6 +177,9 @@ input[type="range"] { accent-color: var(--pink); width: 100%; }
 .ask-dialog p { font-size: 1.05rem; margin: 0 0 18px; }
 /* Inside a PowerPoint slide (add-in): no full screen or wheel menu; in the slideshow, no panel button either */
 body.addin #fullscreenBtn, body.addin #wheelSelect, body.addin #closeBtn { display: none !important; }
+/* Microsoft Teams: a tab in a team has one wheel, for that team, and can load the team's members */
+body:not(.in-team) .team-only { display: none !important; }
+body.in-team #wheelSelect { display: none !important; }
 body.addin-read #panelBtn { display: none !important; }
 body:not(.addin) .addin-only { display: none !important; }
 body.addin:focus { outline: none; }
@@ -241,6 +244,8 @@ body.dragging #dropHint { display: flex; }
   .top-actions .icon-btn { padding: 6px 8px; font-size: .8rem; }
 }
 </style>
+<script>window.SPINNY_TEAMS = { base: "https://mhiggsy.github.io/spinny-wheel/", clientId: "40e28f84-5b99-48d9-8179-8d394823f657" };</script>
+<script src="https://res.cdn.office.net/teams-js/2.60.0/js/MicrosoftTeams.min.js"></script>
 </head>
 <body>
 
@@ -288,6 +293,7 @@ body.dragging #dropHint { display: flex; }
     <div class="row">
       <button class="btn gold" id="importBtn" data-lock>📂 Import CSV…</button>
       <button class="btn" id="exportBtn">💾 Save as CSV</button>
+      <button class="btn team-only" id="teamBtn" data-lock title="Put this team's members on the wheel (its owners are left out)">👥 Team members…</button>
     </div>
     <p class="muted">One name per line. Add a name more than once to give it more chances. You can also drag and drop a CSV file onto the window.</p>
     <textarea id="editor" spellcheck="false" aria-label="Names on the wheel, one per line"></textarea>
@@ -535,12 +541,15 @@ function toast(msg) {
 
 /* ======================= State ======================= */
 // Each wheel (?wheel=1, 2, 3...) keeps its own names, winners and settings. Wheel 1 uses the original key.
-const WHEEL = (new URLSearchParams(location.search).get('wheel') || '1').replace(/[^\w-]/g, '').slice(0, 20) || '1';
+let WHEEL = (new URLSearchParams(location.search).get('wheel') || '1').replace(/[^\w-]/g, '').slice(0, 20) || '1';
 const wheelKey = id => id === '1' ? 'spinnyWheel.v1' : 'spinnyWheel.v1.wheel.' + id;
-const STORE_KEY = wheelKey(WHEEL);
+let STORE_KEY = wheelKey(WHEEL);
 // PowerPoint add-in build (see "Build Add-in.ps1"): each wheel lives on its own slide and saves its
 // names, winners and settings inside the presentation, not on the PC.
 const ADDIN = !!window.SPINNY_ADDIN;
+// Microsoft Teams build (see "Build Teams App.ps1"): { base, clientId }. In a team's tab, teamCtx says which team.
+const TEAMS = window.SPINNY_TEAMS || null;
+let teamCtx = null;
 let docSettings = null, docSaveTimer = 0;
 const DOC_KEY = 'spinnyWheel';
 const DEFAULTS = {
@@ -625,7 +634,7 @@ function newWheel() {
   const themes = Object.keys(THEMES);
   state.entries = [];
   state.settings = mergeSettings({ ...base,
-    title: 'Wheel ' + WHEEL,
+    title: teamCtx ? teamCtx.name : 'Wheel ' + WHEEL,
     theme: n > 0 ? themes[(n - 1) % themes.length] : (base.theme || DEFAULTS.theme) });
   save();
 }
@@ -1372,12 +1381,18 @@ function renderWheelSelect() {
   for (const id of wheelIds()) sel.add(new Option(`Wheel ${id}: ${wheelTitle(id)}`, id, false, id === WHEEL));
   sel.add(new Option('➕ Add another wheel', '+'));
 }
+// Switches in place, without reloading the page, so full screen and the hidden panel stay as they are
 function openWheel(id) {
   if (pending) finalize(S().removal !== 'none');
   save();
-  const q = new URLSearchParams(location.search);
-  q.set('wheel', id);
-  location.search = q.toString();
+  WHEEL = id; STORE_KEY = wheelKey(id);
+  state.entries = []; state.winners = []; state.settings = { ...DEFAULTS };
+  load();
+  winnerSlice = -1; winFlashUntil = 0;
+  syncSettingsUI(); applySettings('duplicates'); renderFace(); renderWinners(); setIdleStatus();
+  // Keep the address in step, so a reload (F5) stays on this wheel
+  try { const q = new URLSearchParams(location.search); q.set('wheel', id); history.replaceState(null, '', '?' + q); } catch {}
+  $('#wheelSelect').blur(); // so Space spins the new wheel instead of reopening the menu
 }
 $('#wheelSelect').onchange = e => {
   if (spin) { e.target.value = WHEEL; return; }
@@ -1782,6 +1797,95 @@ $('#impCancel').onclick = closeImport;
 $('#impAdd').onclick = () => doImport(false);
 $('#impReplace').onclick = () => doImport(true);
 $('#importBtn').onclick = () => $('#fileInput').click();
+
+// Microsoft Teams, as a tab in a team: "Team members" reads the team's members through Microsoft Graph,
+// signed in as the teacher, leaves out the owners (the teachers), and opens the usual import preview, where
+// full names or first names can be chosen. The names go straight onto the wheel; nothing goes to the website.
+let graphAuth = null; // { token, until }: kept in memory only, for this visit
+async function graphToken() {
+  if (graphAuth && Date.now() < graphAuth.until) return graphAuth.token;
+  const q = new URLSearchParams({ start: '1', tid: teamCtx.tid, hint: teamCtx.hint });
+  const r = JSON.parse(await microsoftTeams.authentication.authenticate({ url: TEAMS.base + 'teams-auth.html?' + q, width: 600, height: 620 }));
+  graphAuth = { token: r.token, until: Date.now() + Math.max(60, (r.expiresIn || 3600) - 120) * 1000 };
+  return graphAuth.token;
+}
+async function graphAll(url, token) {
+  const out = [];
+  while (url) {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) { const e = new Error('Graph ' + r.status); e.status = r.status; throw e; }
+    const d = await r.json();
+    out.push(...(d.value || []));
+    url = d['@odata.nextLink'] || null;
+  }
+  return out;
+}
+async function loadTeamMembers() {
+  if (!teamCtx) return;
+  if (spin || pending) { toast('Wait for the spin to finish first'); return; }
+  if (!TEAMS.clientId) { toast('Loading team members has not been set up. Ask IT (see the README).'); return; }
+  const btn = $('#teamBtn');
+  btn.disabled = true;
+  try {
+    const token = await graphToken();
+    const g = `https://graph.microsoft.com/v1.0/groups/${encodeURIComponent(teamCtx.groupId)}`;
+    const [members, owners] = await Promise.all([
+      graphAll(g + '/members?$select=id,displayName,givenName,surname,mail&$top=999', token),
+      graphAll(g + '/owners?$select=id&$top=999', token),
+    ]);
+    const ownerIds = new Set(owners.map(o => o.id));
+    const people = members
+      .filter(m => (!m['@odata.type'] || m['@odata.type'] === '#microsoft.graph.user') && !ownerIds.has(m.id) && m.displayName)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    if (!people.length) { toast('This team has no members apart from its owners'); return; }
+    const rows = [['Name', 'First name', 'Surname', 'Email'],
+      ...people.map(p => [p.displayName, p.givenName || '', p.surname || '', p.mail || ''])];
+    openImport(rows, teamCtx.name);
+    $('#impFile').textContent = `${teamCtx.name}: ${plural(people.length, 'member')} (owners left out). Choose "First name" for first names only.`;
+  } catch (e) {
+    if (e.status === 401) graphAuth = null;
+    const why = String(e && e.message || e);
+    toast(e.status === 403 ? "Not allowed to read this team's members yet. IT needs to grant consent (see the README)."
+      : /CancelledByUser/i.test(why) ? 'Sign-in was cancelled'
+      : e.status ? `Couldn't load the team members (${e.status}). Try again.`
+      : `Couldn't sign in: ${why.slice(0, 140)}`);
+  } finally { btn.disabled = false; }
+}
+$('#teamBtn').onclick = loadTeamMembers;
+
+// Inside Teams: find out whether this is a team's tab. If so, the wheel belongs to that team (saved on this PC),
+// named after it, and the wheel menu is hidden. As a personal app it's the usual wheels.
+function startTeams() {
+  let started = false;
+  const go = () => {
+    if (started) return;
+    started = true;
+    boot();
+    if (teamCtx && !state.entries.length) showPanel(true);
+  };
+  if (!window.microsoftTeams || !microsoftTeams.app) { go(); return; }
+  // Opened straight in a browser, not inside Teams (Teams shows tabs in a frame, or on phones through nativeInterface)
+  if (window.parent === window && !window.opener && !window.nativeInterface) { go(); return; }
+  const fallback = setTimeout(go, 5000); // Teams never answered
+  microsoftTeams.app.initialize()
+    .then(() => microsoftTeams.app.getContext())
+    .then(ctx => {
+      clearTimeout(fallback);
+      if (started) return;
+      const groupId = ctx && ctx.team && ctx.team.groupId;
+      if (groupId) {
+        teamCtx = {
+          groupId, name: ctx.team.displayName || 'Team',
+          tid: (ctx.user && ctx.user.tenant && ctx.user.tenant.id) || 'organizations',
+          hint: (ctx.user && (ctx.user.loginHint || ctx.user.userPrincipalName)) || '',
+        };
+        WHEEL = 'team'; STORE_KEY = 'spinnyWheel.v1.team.' + groupId;
+        document.body.classList.add('in-team');
+      }
+      go();
+    })
+    .catch(() => { clearTimeout(fallback); go(); });
+}
 $('#fileInput').onchange = e => { readFile(e.target.files[0]); e.target.value = ''; };
 
 let dragDepth = 0;
@@ -2286,7 +2390,7 @@ function startAddin() {
     } catch {}
   });
 }
-if (ADDIN) startAddin(); else boot();
+if (ADDIN) startAddin(); else if (TEAMS) startTeams(); else boot();
 
 // Debug hook for automated checks
 window.__spinny = { state, get slices() { return slices; }, startSpin, finalize, audio };

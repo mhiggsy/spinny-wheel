@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Spinny Wheel! - signing in</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://res.cdn.office.net/teams-js/2.60.0/js/MicrosoftTeams.min.js"></script>
+<style>body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:40px 24px;color:#242424;text-align:center}</style>
+</head><body>
+<p id="msg">Signing in to read the team's members&hellip;</p>
+<script>
+const CLIENT_ID = "40e28f84-5b99-48d9-8179-8d394823f657";
+const SCOPE = 'https://graph.microsoft.com/GroupMember.Read.All';
+const REDIRECT = location.origin + location.pathname;
+const KEY = 'spinnyWheel.signin';
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const p = new URLSearchParams(location.search);
+function fail(reason) {
+  document.getElementById('msg').textContent = "Sign-in didn't work: " + reason;
+  try { microsoftTeams.authentication.notifyFailure(reason); } catch {}
+}
+(async () => {
+  await Promise.race([microsoftTeams.app.initialize(), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
+  if (!CLIENT_ID) return fail('Spinny Wheel! has not been set up to read team members yet.');
+  if (p.has('start')) {
+    const verifier = rand(48), state = rand(16);
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const tid = (p.get('tid') || 'organizations').replace(/[^\w.-]/g, '') || 'organizations';
+    localStorage.setItem(KEY, JSON.stringify({ verifier, state, tid }));
+    const q = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', response_mode: 'query', redirect_uri: REDIRECT,
+      scope: SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256' });
+    if (p.get('hint')) q.set('login_hint', p.get('hint'));
+    location.replace(`https://login.microsoftonline.com/${tid}/oauth2/v2.0/authorize?${q}`);
+    return;
+  }
+  const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+  localStorage.removeItem(KEY);
+  if (p.has('error')) return fail(p.get('error_description') || p.get('error'));
+  if (!saved || !p.get('code') || p.get('state') !== saved.state) return fail('the reply from Microsoft did not match. Please try again.');
+  const r = await fetch(`https://login.microsoftonline.com/${saved.tid}/oauth2/v2.0/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: CLIENT_ID, grant_type: 'authorization_code', code: p.get('code'),
+      redirect_uri: REDIRECT, code_verifier: saved.verifier, scope: SCOPE }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!d.access_token) return fail(d.error_description || d.error || 'no access was given');
+  document.getElementById('msg').textContent = 'Signed in.';
+  microsoftTeams.authentication.notifySuccess(JSON.stringify({ token: d.access_token, expiresIn: d.expires_in }));
+})().catch(e => fail(String((e && e.message) || e)));
+</script>
+</body></html>
