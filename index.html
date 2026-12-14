@@ -191,16 +191,16 @@ body.addin-read #groupsBtn { display: none !important; }
 .g-label { font-size: .9rem; color: var(--muted); margin-bottom: 6px; }
 #gPool { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 8px; border: 1px dashed var(--line); border-radius: 12px; background: var(--panel); }
 #gGroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-content: start; }
-.g-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 160px; }
+.g-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 160px; min-width: 0; }
 .g-card.g-picked { border-color: var(--gold, #ffc93c); box-shadow: 0 0 0 2px var(--gold, #ffc93c), 0 0 22px rgba(255, 201, 60, .45); animation: gpop .5s; }
 .g-card h3 { margin: 0; font-size: 1.15rem; color: var(--gold); display: flex; justify-content: space-between; align-items: baseline; }
 .g-card h3 span { color: var(--muted); font-weight: 600; font-size: .85rem; }
-.g-cap { min-height: 46px; border-radius: 10px; border: 1px dashed rgba(255,210,63,.55); display: flex; align-items: center; padding: 4px 6px; }
+.g-cap { min-height: 46px; border-radius: 10px; border: 1px dashed rgba(255,210,63,.55); display: flex; align-items: center; padding: 4px 6px; min-width: 0; }
 .g-hint { color: var(--muted); font-size: .9rem; }
 .g-mem { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 64px; border-radius: 10px; padding: 4px; }
-.g-chip { display: inline-block; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.13); border: 1px solid var(--line); font-weight: 600; font-size: 1rem; cursor: grab; touch-action: none; }
+.g-chip { display: inline-block; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.13); border: 1px solid var(--line); font-weight: 600; font-size: 1rem; cursor: grab; touch-action: none; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 .g-chip.star { box-shadow: 0 0 0 3px #ffd23f, 0 0 18px rgba(255,210,63,.7); animation: gpop .5s; }
-.g-card .g-spin-person { align-self: flex-start; padding: 6px 12px; font-size: .9rem; }
+.g-card .g-spin-person { align-self: stretch; max-width: 100%; padding: 6px 10px; font-size: .9rem; white-space: normal; line-height: 1.2; }
 .g-chip.cap { background: linear-gradient(135deg, #ffd23f, #ff9f1c); color: #2a1400; border-color: transparent; font-size: 1.1rem; }
 .g-chip.picked { outline: 3px solid var(--gold); outline-offset: 2px; }
 .g-chip.dragging { opacity: .3; }
@@ -1662,7 +1662,7 @@ function pastPairs(history) {
 }
 const gChip = (n, cap, pop) => {
   const star = pickedPerson && norm(n) === pickedPerson;
-  return `<span class="g-chip${cap ? ' cap' : ''}${star ? ' star' : ''}${pop ? ' pop' : ''}" data-name="${esc(n)}"${pop ? ` style="animation-delay:${pop}ms"` : ''}>${star ? '⭐ ' : cap ? '👑 ' : ''}${esc(n)}</span>`;
+  return `<span class="g-chip${cap ? ' cap' : ''}${star ? ' star' : ''}${pop ? ' pop' : ''}" data-name="${esc(n)}" title="${esc(n)}"${pop ? ` style="animation-delay:${pop}ms"` : ''}>${star ? '⭐ ' : cap ? '👑 ' : ''}${esc(n)}</span>`;
 };
 
 function renderGroups(fresh) {
@@ -1683,7 +1683,7 @@ function renderGroups(fresh) {
       <h3>${i === pickedGroup ? '🎯 ' : ''}Group ${i + 1} <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
       <div class="g-cap" data-drop="cap:${i}">${gr.captain ? gChip(gr.captain, true, pop(gr.captain)) : '<span class="g-hint">👑 Captain: spin, or drop a name here</span>'}</div>
       <div class="g-mem" data-drop="mem:${i}">${gr.members.map(n => gChip(n, false, pop(n))).join('')}</div>
-      ${i === pickedGroup && (gr.captain || gr.members.length) ? `<button class="btn gold g-spin-person"${spin || pending ? ' disabled' : ''} title="Spin the wheel to pick someone from this group">⭐ Spin for a person in Group ${i + 1}</button>` : ''}
+      ${i === pickedGroup && (gr.captain || gr.members.length) ? `<button class="btn gold g-spin-person"${spin || pending ? ' disabled' : ''} title="Spin the wheel to pick someone from Group ${i + 1}">⭐ Spin for a person</button>` : ''}
     </section>`).join('');
   $('#gHistory').textContent = g.history.length
     ? `Remembering ${plural(g.history.length, 'earlier set')} of groups, so "Fill the groups" keeps those people apart.` : '';
