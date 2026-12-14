@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Spinny Wheel! - signing in</title>
+<html lang="en"><head><meta charset="utf-8"><title>Pate's Spinny Wheel - signing in</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://res.cdn.office.net/teams-js/2.60.0/js/MicrosoftTeams.min.js"></script>
 <style>body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:40px 24px;color:#242424;text-align:center}</style>
@@ -19,7 +19,7 @@ function fail(reason) {
 }
 (async () => {
   await Promise.race([microsoftTeams.app.initialize(), new Promise(r => setTimeout(r, 4000))]).catch(() => {});
-  if (!CLIENT_ID) return fail('Spinny Wheel! has not been set up to read team members yet.');
+  if (!CLIENT_ID) return fail("Pate's Spinny Wheel has not been set up to read team members yet.");
   if (p.has('start')) {
     const verifier = rand(48), state = rand(16);
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));

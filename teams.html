@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Spinny Wheel!</title>
+<title>Pate's Spinny Wheel</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23ffd23f'/%3E%3Cpath d='M32 32L32 4A28 28 0 0 1 56.25 18Z' fill='%23ff4d6d'/%3E%3Cpath d='M32 32L56.25 18A28 28 0 0 1 56.25 46Z' fill='%23ff9f1c'/%3E%3Cpath d='M32 32L56.25 46A28 28 0 0 1 32 60Z' fill='%233ddc97'/%3E%3Cpath d='M32 32L32 60A28 28 0 0 1 7.75 46Z' fill='%234d96ff'/%3E%3Cpath d='M32 32L7.75 46A28 28 0 0 1 7.75 18Z' fill='%239b5de5'/%3E%3Cpath d='M32 32L7.75 18A28 28 0 0 1 32 4Z' fill='%23f15bb5'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23fff' stroke='%23b8860b' stroke-width='2'/%3E%3C/svg%3E">
 <style>
@@ -179,6 +179,35 @@ input[type="range"] { accent-color: var(--pink); width: 100%; }
 body.addin #fullscreenBtn, body.addin #wheelSelect, body.addin #closeBtn { display: none !important; }
 /* Microsoft Teams: a tab in a team has one wheel, for that team, and can load the team's members */
 body:not(.in-team) .team-only { display: none !important; }
+
+/* ---------- Groups: the names split into groups, each with a captain ---------- */
+body:not(.groups-open) #groupsView { display: none; }
+body.groups-open #wheelArea { display: none; }
+body.addin-read #groupsBtn { display: none !important; }
+#groupsView { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 22px 6px; overflow: auto; user-select: none; }
+.g-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.g-count { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.g-count b { font-size: 1.5rem; color: var(--gold); min-width: 1.6em; text-align: center; }
+.g-count .icon-btn { padding: 4px 12px; font-size: 1.1rem; }
+.g-spacer { flex: 1; }
+.g-label { font-size: .9rem; color: var(--muted); margin-bottom: 6px; }
+#gPool { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 8px; border: 1px dashed var(--line); border-radius: 12px; background: var(--panel); }
+#gGroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-content: start; }
+.g-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 160px; }
+.g-card h3 { margin: 0; font-size: 1.15rem; color: var(--gold); display: flex; justify-content: space-between; align-items: baseline; }
+.g-card h3 span { color: var(--muted); font-weight: 600; font-size: .85rem; }
+.g-cap { min-height: 46px; border-radius: 10px; border: 1px dashed rgba(255,210,63,.55); display: flex; align-items: center; padding: 4px 6px; }
+.g-hint { color: var(--muted); font-size: .9rem; }
+.g-mem { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 64px; border-radius: 10px; padding: 4px; }
+.g-chip { display: inline-block; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.13); border: 1px solid var(--line); font-weight: 600; font-size: 1rem; cursor: grab; touch-action: none; }
+.g-chip.cap { background: linear-gradient(135deg, #ffd23f, #ff9f1c); color: #2a1400; border-color: transparent; font-size: 1.1rem; }
+.g-chip.picked { outline: 3px solid var(--gold); outline-offset: 2px; }
+.g-chip.dragging { opacity: .3; }
+.g-chip.ghost { position: fixed; z-index: 90; pointer-events: none; transform: translate(-50%, -50%) scale(1.08); box-shadow: 0 8px 22px rgba(0,0,0,.5); }
+.g-chip.pop { animation: gpop .5s both; }
+@keyframes gpop { from { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+.drop-over { background: rgba(255,210,63,.18) !important; outline: 2px dashed var(--gold); }
+.g-foot { font-size: .85rem; color: var(--muted); display: flex; align-items: center; gap: 8px; min-height: 30px; }
 body.in-team #wheelSelect { display: none !important; }
 body.addin-read #panelBtn { display: none !important; }
 body:not(.addin) .addin-only { display: none !important; }
@@ -253,11 +282,12 @@ body.dragging #dropHint { display: flex; }
   <header class="top">
     <div class="brand">
       <img id="logoHeader" class="logo" alt="" hidden>
-      <h1 id="title">Spinny Wheel!</h1>
+      <h1 id="title">Pate's Spinny Wheel</h1>
     </div>
     <div class="top-actions">
       <select id="wheelSelect" title="Switch to another wheel. Each wheel has its own names, winners and settings."></select>
       <button class="icon-btn" id="closeBtn" title="Close the wheel and go back to the presentation (Esc)" hidden>✕ Back to slides</button>
+      <button class="icon-btn" id="groupsBtn" title="Split the names into groups, each with a captain">👥 Groups</button>
       <button class="icon-btn" id="fullscreenBtn" title="Full screen (F11)">⛶ Full screen</button>
       <button class="icon-btn" id="panelBtn" title="Show or hide the side panel">☰ Hide panel</button>
     </div>
@@ -278,6 +308,27 @@ body.dragging #dropHint { display: flex; }
       </div>
       <button id="hub" class="ready" title="Spin! (Space)"><img id="logoHub" alt="" hidden><span id="hubText">SPIN</span></button>
     </div>
+  </div>
+  <div id="groupsView">
+    <div class="g-bar">
+      <div class="g-count"><span>Groups</span>
+        <button class="icon-btn" id="gMinus" title="Fewer groups" aria-label="Fewer groups">−</button>
+        <b id="gCount">4</b>
+        <button class="icon-btn" id="gPlus" title="More groups" aria-label="More groups">+</button>
+      </div>
+      <span id="gInfo" class="g-label" style="margin:0"></span>
+      <span class="g-spacer"></span>
+      <button class="btn gold" id="gSpinCap" title="Spin the wheel to pick the next group's captain">🎡 Spin for a captain</button>
+      <button class="btn primary" id="gFill" title="Share everyone not yet in a group out evenly, at random">✨ Fill the groups</button>
+      <button class="btn" id="gNew" title="Empty the groups to start again. These groups are remembered, so the same people aren't put together next time.">↺ New groups</button>
+      <label class="check" title="Captain spins take 2 seconds instead of the usual spin length"><input type="checkbox" id="gQuick"> ⚡ Quick spins</label>
+    </div>
+    <div>
+      <div class="g-label">Not in a group yet (<span id="gPoolCount">0</span>). Drag a name onto 👑 to make them captain, or onto a group. You can also tap a name, then tap where it goes.</div>
+      <div id="gPool" data-drop="pool"></div>
+    </div>
+    <div id="gGroups"></div>
+    <div class="g-foot"><span id="gHistory"></span><button class="btn small ghost" id="gForget" hidden>Forget earlier groups</button></div>
   </div>
   <div id="status" aria-live="polite"></div>
 </main>
@@ -360,7 +411,7 @@ body.dragging #dropHint { display: flex; }
     <div class="set-group">
       <h3>Spin</h3>
       <label class="field"><span class="lbl">Spin length <output data-out="duration"></output></span>
-        <input type="range" min="3" max="20" step="1" data-setting="duration">
+        <input type="range" min="1" max="20" step="1" data-setting="duration">
       </label>
       <label class="field"><span class="lbl">Sound while spinning</span>
         <select data-setting="spinSound">
@@ -544,6 +595,9 @@ function toast(msg) {
 let WHEEL = (new URLSearchParams(location.search).get('wheel') || '1').replace(/[^\w-]/g, '').slice(0, 20) || '1';
 const wheelKey = id => id === '1' ? 'spinnyWheel.v1' : 'spinnyWheel.v1.wheel.' + id;
 let STORE_KEY = wheelKey(WHEEL);
+// The app's name. (Its storage keys and folders keep the old "spinnyWheel" names, so nothing saved is lost.)
+const APP_NAME = "Pate's Spinny Wheel";
+const OLD_NAME = 'Spinny Wheel!';
 // PowerPoint add-in build (see "Build Add-in.ps1"): each wheel lives on its own slide and saves its
 // names, winners and settings inside the presentation, not on the PC.
 const ADDIN = !!window.SPINNY_ADDIN;
@@ -553,7 +607,7 @@ let teamCtx = null;
 let docSettings = null, docSaveTimer = 0;
 const DOC_KEY = 'spinnyWheel';
 const DEFAULTS = {
-  title: 'Spinny Wheel!',
+  title: APP_NAME,
   removal: 'all',            // all | one | none
   confirmRemoval: false,
   duplicates: 'keep',        // keep | merge
@@ -577,6 +631,7 @@ const DEFAULTS = {
 function mergeSettings(saved) {
   saved = saved || {};
   const s = { ...DEFAULTS, ...saved };
+  if (s.title === OLD_NAME) s.title = APP_NAME; // the app was renamed; a wheel still on the old default follows
   if (!('logoInit' in saved)) {
     if (!saved.logo) { s.logo = 'pates'; s.logoBadge = false; s.logoHub = true; }
     s.logoInit = 1;
@@ -597,7 +652,7 @@ const THEMES = {
 };
 const DEMO = ['Alex', 'Sam', 'Jordan', 'Priya', 'Priya', 'Mateo', 'Aisha', 'Liam', 'Chen', 'Zoe', 'Omar', 'Grace', 'Noah', 'Alex', 'Alex'];
 
-const state = { entries: [], winners: [], settings: { ...DEFAULTS } };
+const state = { entries: [], winners: [], settings: { ...DEFAULTS }, groups: null };
 const S = () => state.settings;
 
 function load() {
@@ -611,6 +666,7 @@ function load() {
     state.winners = Array.isArray(d.winners) ? d.winners.filter(w => w && w.name) : [];
     state.winners.forEach(w => { if (!Array.isArray(w.removed)) w.removed = []; });
     state.settings = mergeSettings(d.settings);
+    state.groups = d.groups && typeof d.groups === 'object' ? d.groups : null;
   } catch { state.entries = DEMO.slice(); }
 }
 function save() {
@@ -650,12 +706,12 @@ function wheelIds() {
   return [...ids].sort((a, b) => (parseInt(a, 10) || 1e9) - (parseInt(b, 10) || 1e9) || a.localeCompare(b));
 }
 function wheelTitle(id) {
-  if (id === WHEEL) return S().title || 'Spinny Wheel!';
+  if (id === WHEEL) return S().title || APP_NAME;
   try {
     const d = JSON.parse(localStorage.getItem(wheelKey(id)) || 'null');
-    if (d && d.settings && d.settings.title) return d.settings.title;
+    if (d && d.settings && d.settings.title) return d.settings.title === OLD_NAME ? APP_NAME : d.settings.title;
   } catch {}
-  return id === '1' ? 'Spinny Wheel!' : 'Wheel ' + id;
+  return id === '1' ? APP_NAME : 'Wheel ' + id;
 }
 
 /* ======================= Slices ======================= */
@@ -1043,6 +1099,8 @@ function spinProgress(t) {
 let spinsThisVisit = 0; // PowerPoint slideshow: spins since this slide came up
 function startSpin() {
   if (spin || isModalOpen()) return;
+  if (groupsOpen() && !captainSpin) return; // the groups are showing, not the wheel
+  if (captainSpin && captainSpin.landing) return; // a captain has just been picked
   if (pending && S().showPopup) return; // pop-up is about to appear
   if (pending) finalize(S().removal !== 'none');
   if (!slices.length) { toast('Add some names first!'); return; }
@@ -1051,8 +1109,9 @@ function startSpin() {
   const n = slices.length, seg = TAU / n;
   const winner = randInt(n);
   const landAt = (winner + 0.12 + rand() * 0.76) * seg; // land safely inside the slice
-  const durMs = S().duration * 1000;
-  const turns = Math.round(S().duration * 0.9) + 3;
+  const secs = captainSpin && G().quick ? 2 : S().duration; // captain spins can be quick
+  const durMs = secs * 1000;
+  const turns = Math.round(secs * 0.9) + 3;
   const delta = mod(-landAt - rot, TAU);
   spin = { start: rot, D: turns * TAU + delta, t0: performance.now(), dur: durMs, lastIdx: indexAt(rot) };
   winnerSlice = -1;
@@ -1095,6 +1154,7 @@ function finishSpin() {
   winFlashUntil = performance.now() + S().celebrationSeconds * 1000;
   audio.stopRoll();
   audio.win();
+  if (captainSpin) { captainChosen(slice.name); return; }
 
   const key = norm(slice.name);
   const total = state.entries.length;
@@ -1230,6 +1290,7 @@ function refresh({ keepEditor = false } = {}) {
   hub.disabled = !slices.length;
   if (!pending && !spin) hub.classList.toggle('ready', slices.length > 0);
   if (!statusEl.innerHTML || statusEl.dataset.idle === '1') setIdleStatus();
+  renderGroups();
 }
 
 function setIdleStatus() {
@@ -1386,10 +1447,10 @@ function openWheel(id) {
   if (pending) finalize(S().removal !== 'none');
   save();
   WHEEL = id; STORE_KEY = wheelKey(id);
-  state.entries = []; state.winners = []; state.settings = { ...DEFAULTS };
+  state.entries = []; state.winners = []; state.settings = { ...DEFAULTS }; state.groups = null;
   load();
   winnerSlice = -1; winFlashUntil = 0;
-  syncSettingsUI(); applySettings('duplicates'); renderFace(); renderWinners(); setIdleStatus();
+  syncSettingsUI(); applySettings('duplicates'); renderFace(); renderWinners(); setIdleStatus(); renderGroups();
   // Keep the address in step, so a reload (F5) stays on this wheel
   try { const q = new URLSearchParams(location.search); q.set('wheel', id); history.replaceState(null, '', '?' + q); } catch {}
   $('#wheelSelect').blur(); // so Space spins the new wheel instead of reopening the menu
@@ -1524,6 +1585,7 @@ document.addEventListener('keydown', e => {
   }
   if (!$('#importModal').classList.contains('hidden')) { if (e.key === 'Escape') closeImport(); return; }
   if (!$('#askModal').classList.contains('hidden')) { if (e.key === 'Escape') askDone && askDone(false); return; }
+  if (groupsOpen() && e.key === 'Escape' && !spin) { e.preventDefault(); showGroups(false); return; }
   if (PRESENT && e.key === 'Escape' && !spin) { e.preventDefault(); closeApp(); return; }
   if (e.key === 'F11' && window.chrome?.webview) { // inside the desktop app window
     e.preventDefault();
@@ -1536,6 +1598,271 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     startSpin();
   }
+});
+
+/* ======================= Groups ======================= */
+// Split the names into groups. Each group gets a captain, spun for on the wheel or dragged on by hand; then
+// "Fill the groups" shares everyone else out evenly at random, keeping apart people who were grouped together
+// recently. The groups are saved with the wheel (so they're still there next lesson) until "New groups".
+let captainSpin = null;            // { group } while the wheel is spinning for a captain
+let gDrag = null, gPicked = null;  // a name being dragged, or tapped to be placed
+const GROUP_MEMORY = 6;            // how many earlier sets of groups to keep apart
+const groupsOpen = () => document.body.classList.contains('groups-open');
+
+function G() {
+  let g = state.groups;
+  if (!g || typeof g !== 'object') g = state.groups = {};
+  g.count = Math.max(2, Math.min(20, parseInt(g.count, 10) || 4));
+  g.list = (Array.isArray(g.list) ? g.list : []).filter(x => x && typeof x === 'object').map(x => ({
+    captain: x.captain ? clean(x.captain) : '',
+    members: Array.isArray(x.members) ? x.members.map(clean).filter(Boolean) : [],
+  }));
+  while (g.list.length < g.count) g.list.push({ captain: '', members: [] });
+  g.list.length = g.count;
+  g.history = (Array.isArray(g.history) ? g.history : []).filter(Array.isArray).slice(0, GROUP_MEMORY);
+  g.quick = !!g.quick;
+  return g;
+}
+// Everyone on the wheel, once each (the first spelling of each name)
+function roster() {
+  const m = new Map();
+  for (const e of state.entries) { const k = norm(e); if (!m.has(k)) m.set(k, e); }
+  return m;
+}
+// Drop anyone no longer on the wheel, and anyone listed twice
+function tidyGroups(g, ros) {
+  const seen = new Set();
+  const keep = n => { const k = norm(n); if (!n || !ros.has(k) || seen.has(k)) return false; seen.add(k); return true; };
+  for (const gr of g.list) {
+    if (!keep(gr.captain)) gr.captain = '';
+    gr.members = gr.members.filter(keep);
+  }
+  return seen;
+}
+function groupPool(g, ros) {
+  const seen = tidyGroups(g, ros);
+  return [...ros.entries()].filter(([k]) => !seen.has(k)).map(([, n]) => n);
+}
+const pairKey = (a, b) => [norm(a), norm(b)].sort().join('\n');
+// How much each pair has been grouped together before: the most recent groups count most
+function pastPairs(history) {
+  const m = new Map();
+  history.forEach((set, age) => {
+    const w = GROUP_MEMORY - age;
+    for (const grp of set) {
+      if (!Array.isArray(grp)) continue;
+      for (let i = 0; i < grp.length; i++) for (let j = i + 1; j < grp.length; j++) {
+        const k = pairKey(grp[i], grp[j]); m.set(k, (m.get(k) || 0) + w);
+      }
+    }
+  });
+  return m;
+}
+const gChip = (n, cap, pop) => `<span class="g-chip${cap ? ' cap' : ''}${pop ? ' pop' : ''}" data-name="${esc(n)}"${pop ? ` style="animation-delay:${pop}ms"` : ''}>${cap ? '👑 ' : ''}${esc(n)}</span>`;
+
+function renderGroups(fresh) {
+  if (!groupsOpen()) return;
+  const g = G(), ros = roster(), pool = groupPool(g, ros);
+  const popAt = new Map((fresh || []).map((k, i) => [k, 40 + i * 55]));
+  const pop = n => popAt.get(norm(n)) || 0;
+  $('#gCount').textContent = g.count;
+  const per = ros.size / g.count;
+  $('#gInfo').textContent = ros.size
+    ? `${plural(ros.size, 'name')} · ${Math.floor(per) === Math.ceil(per) ? per : `${Math.floor(per)} or ${Math.ceil(per)}`} per group`
+    : 'Add some names on the Names tab first';
+  $('#gQuick').checked = g.quick;
+  $('#gPoolCount').textContent = pool.length;
+  $('#gPool').innerHTML = pool.map(n => gChip(n)).join('') || '<span class="g-hint">Everyone is in a group.</span>';
+  $('#gGroups').innerHTML = g.list.map((gr, i) => `
+    <section class="g-card">
+      <h3>Group ${i + 1} <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
+      <div class="g-cap" data-drop="cap:${i}">${gr.captain ? gChip(gr.captain, true, pop(gr.captain)) : '<span class="g-hint">👑 Captain: spin, or drop a name here</span>'}</div>
+      <div class="g-mem" data-drop="mem:${i}">${gr.members.map(n => gChip(n, false, pop(n))).join('')}</div>
+    </section>`).join('');
+  $('#gHistory').textContent = g.history.length
+    ? `Remembering ${plural(g.history.length, 'earlier set')} of groups, so "Fill the groups" keeps those people apart.` : '';
+  $('#gForget').hidden = !g.history.length;
+  $('#gSpinCap').disabled = !pool.length || g.list.every(gr => gr.captain) || !!spin || !!pending;
+  $('#gFill').disabled = !pool.length || !!spin || !!pending;
+  if (gPicked) $$('.g-chip').forEach(c => c.classList.toggle('picked', norm(c.dataset.name) === norm(gPicked)));
+}
+
+function showGroups(open) {
+  if (open && (spin || pending)) { toast('Wait for the spin to finish first'); return; }
+  document.body.classList.toggle('groups-open', open);
+  $('#groupsBtn').textContent = open ? '🎡 Wheel' : '👥 Groups';
+  $('#groupsBtn').title = open ? 'Back to the wheel' : 'Split the names into groups, each with a captain';
+  gPicked = null;
+  if (open) {
+    statusEl.dataset.idle = '0';
+    statusEl.innerHTML = '👑 Spin or drag in a captain for each group, then <b>Fill the groups</b>';
+    renderGroups();
+  } else { setIdleStatus(); requestAnimationFrame(sizeWheel); }
+}
+$('#groupsBtn').onclick = () => showGroups(!groupsOpen());
+
+// Move a name: 'pool', 'cap:<group>' or 'mem:<group>'. A captain who is replaced goes back to the pool.
+function moveName(name, target) {
+  const g = G(), k = norm(name);
+  for (const gr of g.list) {
+    if (norm(gr.captain) === k) gr.captain = '';
+    gr.members = gr.members.filter(m => norm(m) !== k);
+  }
+  const [kind, i] = String(target).split(':');
+  const gr = g.list[+i];
+  if (kind === 'cap' && gr) gr.captain = name;
+  else if (kind === 'mem' && gr) gr.members.push(name);
+  save(); renderGroups([k]);
+}
+
+function setGroupCount(n) {
+  const g = G();
+  g.count = Math.max(2, Math.min(20, n));
+  G(); // trims or adds groups; anyone in a removed group goes back to the pool
+  save(); renderGroups();
+}
+$('#gMinus').onclick = () => setGroupCount(G().count - 1);
+$('#gPlus').onclick = () => setGroupCount(G().count + 1);
+$('#gQuick').onchange = e => { G().quick = e.target.checked; save(); };
+
+// Share everyone not yet in a group out evenly: each person goes to one of the smallest groups, choosing
+// the one where they've been grouped least with its members before (ties broken at random). That's tried
+// many times, in different random orders, and the arrangement that repeats the fewest pairs is kept.
+function fillGroups() {
+  if (spin || pending) return;
+  const g = G(), ros = roster();
+  const pool = groupPool(g, ros);
+  if (!pool.length) { toast('Everyone is already in a group'); return; }
+  const past = pastPairs(g.history);
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = randInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  let best = null, bestTotal = Infinity;
+  const tries = past.size ? 400 : 1; // with nothing to keep apart, one random fill is all it takes
+  for (let t = 0; t < tries && bestTotal > 0; t++) {
+    const groups = g.list.map(gr => [gr.captain, ...gr.members].filter(Boolean));
+    const added = g.list.map(() => []);
+    let total = 0;
+    for (const name of shuffle(pool.slice())) {
+      const min = Math.min(...groups.map(x => x.length));
+      let pick = [], pickScore = Infinity;
+      groups.forEach((grp, i) => {
+        if (grp.length !== min) return;
+        const score = grp.reduce((s, m) => s + (past.get(pairKey(name, m)) || 0), 0);
+        if (score < pickScore) { pickScore = score; pick = [i]; } else if (score === pickScore) pick.push(i);
+      });
+      const i = pick[randInt(pick.length)];
+      groups[i].push(name); added[i].push(name); total += pickScore;
+    }
+    if (total < bestTotal) { bestTotal = total; best = added; }
+  }
+  best.forEach((names, i) => g.list[i].members.push(...names));
+  save();
+  renderGroups(pool.map(norm));
+  audio.init(); audio.win();
+  if (S().celebration !== 'none') fx.start('confetti', 3);
+  statusEl.dataset.idle = '0';
+  statusEl.innerHTML = `✨ <b>${plural(pool.length, 'name')}</b> shared out into ${plural(g.count, 'group')}`;
+}
+$('#gFill').onclick = fillGroups;
+
+$('#gNew').onclick = async () => {
+  const g = G(), ros = roster();
+  tidyGroups(g, ros);
+  const set = g.list.map(gr => [gr.captain, ...gr.members].filter(Boolean).map(norm)).filter(x => x.length);
+  if (set.length && !(await ask('Empty the groups and start again? These groups will be remembered, so "Fill the groups" keeps the same people apart next time.', 'New groups'))) return;
+  if (set.length) g.history.unshift(set);
+  g.history = g.history.slice(0, GROUP_MEMORY);
+  g.list = [];
+  save(); renderGroups();
+};
+$('#gForget').onclick = async () => {
+  if (!(await ask('Forget the earlier groups? "Fill the groups" will then mix everyone freely again.', 'Forget'))) return;
+  G().history = []; save(); renderGroups();
+};
+
+// Captains by spinning: the wheel shows everyone not yet in a group, and the winner captains the next group
+function spinCaptain() {
+  if (spin || pending) return;
+  const g = G(), ros = roster(), pool = groupPool(g, ros);
+  const gi = g.list.findIndex(gr => !gr.captain);
+  if (gi < 0) { toast('Every group has a captain'); return; }
+  if (!pool.length) { toast('Nobody is left to be a captain'); return; }
+  captainSpin = { group: gi };
+  document.body.classList.remove('groups-open'); // show the wheel for the spin
+  $('#groupsBtn').textContent = '👥 Groups';
+  sizeWheel();
+  slices = pool.map(name => ({ name, idx: [] }));
+  renderFace();
+  startSpin();
+  if (!spin) { captainSpin = null; refresh(); showGroups(true); }
+}
+$('#gSpinCap').onclick = spinCaptain;
+function captainChosen(name) {
+  const g = G();
+  let gi = captainSpin.group;
+  captainSpin.landing = true;
+  if (!g.list[gi] || g.list[gi].captain) gi = g.list.findIndex(gr => !gr.captain);
+  if (gi >= 0) g.list[gi].captain = name;
+  save();
+  statusEl.dataset.idle = '0';
+  statusEl.innerHTML = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
+  if (S().celebration !== 'none') fx.start('confetti', 2);
+  setTimeout(() => {
+    captainSpin = null;
+    winnerSlice = -1;
+    setBusy(false);
+    refresh(); // the wheel goes back to all the names
+    document.body.classList.add('groups-open');
+    $('#groupsBtn').textContent = '🎡 Wheel';
+    renderGroups([norm(name)]);
+    statusEl.innerHTML = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
+  }, G().quick ? 1400 : 2600);
+}
+
+// Drag a name with the mouse, a pen or a finger; or tap it, then tap where it goes
+const dropAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('#groupsView [data-drop]'); };
+$('#groupsView').addEventListener('pointerdown', e => {
+  const c = e.target.closest('.g-chip');
+  if (!c || spin || e.button > 0) return;
+  gDrag = { name: c.dataset.name, x: e.clientX, y: e.clientY, el: c, ghost: null };
+});
+addEventListener('pointermove', e => {
+  if (!gDrag) return;
+  if (!gDrag.ghost) {
+    if (Math.hypot(e.clientX - gDrag.x, e.clientY - gDrag.y) < 6) return;
+    gDrag.ghost = gDrag.el.cloneNode(true);
+    gDrag.ghost.classList.remove('pop', 'picked');
+    gDrag.ghost.classList.add('ghost');
+    document.body.appendChild(gDrag.ghost);
+    gDrag.el.classList.add('dragging');
+  }
+  gDrag.ghost.style.left = e.clientX + 'px';
+  gDrag.ghost.style.top = e.clientY + 'px';
+  const t = dropAt(e.clientX, e.clientY);
+  $$('.drop-over').forEach(x => { if (x !== t) x.classList.remove('drop-over'); });
+  if (t) t.classList.add('drop-over');
+});
+function endDrag(e, cancelled) {
+  if (!gDrag) return;
+  const d = gDrag;
+  gDrag = null;
+  $$('.drop-over').forEach(x => x.classList.remove('drop-over'));
+  if (d.ghost) {
+    d.ghost.remove();
+    const t = !cancelled && dropAt(e.clientX, e.clientY);
+    gPicked = null;
+    if (t) moveName(d.name, t.dataset.drop); else renderGroups();
+    return;
+  }
+  if (cancelled) return;
+  gPicked = gPicked && norm(gPicked) === norm(d.name) ? null : d.name; // a tap picks it up (or puts it down)
+  $$('.g-chip').forEach(c => c.classList.toggle('picked', !!gPicked && norm(c.dataset.name) === norm(gPicked)));
+}
+addEventListener('pointerup', e => endDrag(e, false));
+addEventListener('pointercancel', e => endDrag(e, true));
+$('#groupsView').addEventListener('click', e => {
+  if (!gPicked || e.target.closest('.g-chip')) return;
+  const t = e.target.closest('[data-drop]');
+  if (t) { const n = gPicked; gPicked = null; moveName(n, t.dataset.drop); }
 });
 
 /* ======================= Settings ======================= */
@@ -1562,8 +1889,8 @@ function syncSettingsUI() {
 }
 function applySettings(changed) {
   const s = S();
-  $('#title').textContent = s.title || 'Spinny Wheel!';
-  document.title = s.title || 'Spinny Wheel!';
+  $('#title').textContent = s.title || APP_NAME;
+  document.title = s.title || APP_NAME;
   renderWheelSelect();
   $('[data-out=duration]').textContent = s.duration + ' s';
   $('[data-out=celebrationSeconds]').textContent = s.celebrationSeconds + ' s';
@@ -1625,7 +1952,7 @@ $('#logoPatesBtn').onclick = () => {
 };
 
 $('#backupBtn').onclick = () => {
-  const data = JSON.stringify({ app: 'Spinny Wheel!', version: 1, saved: new Date().toISOString(), ...state }, null, 2);
+  const data = JSON.stringify({ app: APP_NAME, version: 1, saved: new Date().toISOString(), ...state }, null, 2);
   const blob = new Blob([data], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1642,13 +1969,14 @@ async function restoreBackup(text) {
   if (spin || pending) { toast('Wait for the spin to finish first'); return; }
   let d;
   try { d = JSON.parse(text); } catch { toast('That backup file could not be read'); return; }
-  if (!d || !Array.isArray(d.entries)) { toast("That file isn't a Spinny Wheel backup"); return; }
+  if (!d || !Array.isArray(d.entries)) { toast(`That file isn't a ${APP_NAME} backup`); return; }
   if (!(await ask(`Restore this backup? It has ${d.entries.length} entries and ${(d.winners || []).length} winners, and will replace what's here now.`, 'Restore'))) return;
   state.entries = d.entries.map(clean).filter(Boolean);
   state.winners = Array.isArray(d.winners) ? d.winners.filter(w => w && w.name) : [];
   state.winners.forEach(w => { if (!Array.isArray(w.removed)) w.removed = []; });
   state.settings = mergeSettings(d.settings);
-  save(); syncSettingsUI(); applySettings('duplicates'); renderFace(); renderWinners(); setIdleStatus();
+  state.groups = d.groups && typeof d.groups === 'object' ? d.groups : null;
+  save(); syncSettingsUI(); applySettings('duplicates'); renderFace(); renderWinners(); setIdleStatus(); renderGroups();
   toast('Backup restored');
 }
 $('#testSoundBtn').onclick = () => {
