@@ -35,9 +35,7 @@ button { font-family: inherit; }
 header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 22px 0; }
 #title {
   margin: 0; font-size: clamp(1.5rem, 2.8vw, 2.6rem); font-weight: 900; letter-spacing: .5px;
-  background: linear-gradient(90deg, #ffd23f, #ff9f1c, #ff4d6d, #f15bb5, #9b5de5, #4d96ff, #3ddc97, #ffd23f);
-  background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: shine 8s linear infinite;
+  color: #fff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 @keyframes shine { to { background-position: 200% center; } }
@@ -194,12 +192,15 @@ body.addin-read #groupsBtn { display: none !important; }
 #gPool { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 8px; border: 1px dashed var(--line); border-radius: 12px; background: var(--panel); }
 #gGroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-content: start; }
 .g-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 160px; }
+.g-card.g-picked { border-color: var(--gold, #ffc93c); box-shadow: 0 0 0 2px var(--gold, #ffc93c), 0 0 22px rgba(255, 201, 60, .45); animation: gpop .5s; }
 .g-card h3 { margin: 0; font-size: 1.15rem; color: var(--gold); display: flex; justify-content: space-between; align-items: baseline; }
 .g-card h3 span { color: var(--muted); font-weight: 600; font-size: .85rem; }
 .g-cap { min-height: 46px; border-radius: 10px; border: 1px dashed rgba(255,210,63,.55); display: flex; align-items: center; padding: 4px 6px; }
 .g-hint { color: var(--muted); font-size: .9rem; }
 .g-mem { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 64px; border-radius: 10px; padding: 4px; }
 .g-chip { display: inline-block; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.13); border: 1px solid var(--line); font-weight: 600; font-size: 1rem; cursor: grab; touch-action: none; }
+.g-chip.star { box-shadow: 0 0 0 3px #ffd23f, 0 0 18px rgba(255,210,63,.7); animation: gpop .5s; }
+.g-card .g-spin-person { align-self: flex-start; padding: 6px 12px; font-size: .9rem; }
 .g-chip.cap { background: linear-gradient(135deg, #ffd23f, #ff9f1c); color: #2a1400; border-color: transparent; font-size: 1.1rem; }
 .g-chip.picked { outline: 3px solid var(--gold); outline-offset: 2px; }
 .g-chip.dragging { opacity: .3; }
@@ -320,6 +321,7 @@ body.dragging #dropHint { display: flex; }
       <span class="g-spacer"></span>
       <button class="btn gold" id="gSpinCap" title="Spin the wheel to pick the next group's captain">🎡 Spin for a captain</button>
       <button class="btn primary" id="gFill" title="Share everyone not yet in a group out evenly, at random">✨ Fill the groups</button>
+      <button class="btn gold" id="gSpinGroup" title="Spin the wheel to pick one of the groups, e.g. to go first">🎯 Spin for a group</button>
       <button class="btn" id="gNew" title="Empty the groups to start again. These groups are remembered, so the same people aren't put together next time.">↺ New groups</button>
       <label class="check" title="Captain spins take 2 seconds instead of the usual spin length"><input type="checkbox" id="gQuick"> ⚡ Quick spins</label>
     </div>
@@ -1154,7 +1156,7 @@ function finishSpin() {
   winFlashUntil = performance.now() + S().celebrationSeconds * 1000;
   audio.stopRoll();
   audio.win();
-  if (captainSpin) { captainChosen(slice.name); return; }
+  if (captainSpin) { boardSpinLanded(slice); return; }
 
   const key = norm(slice.name);
   const total = state.entries.length;
@@ -1658,7 +1660,10 @@ function pastPairs(history) {
   });
   return m;
 }
-const gChip = (n, cap, pop) => `<span class="g-chip${cap ? ' cap' : ''}${pop ? ' pop' : ''}" data-name="${esc(n)}"${pop ? ` style="animation-delay:${pop}ms"` : ''}>${cap ? '👑 ' : ''}${esc(n)}</span>`;
+const gChip = (n, cap, pop) => {
+  const star = pickedPerson && norm(n) === pickedPerson;
+  return `<span class="g-chip${cap ? ' cap' : ''}${star ? ' star' : ''}${pop ? ' pop' : ''}" data-name="${esc(n)}"${pop ? ` style="animation-delay:${pop}ms"` : ''}>${star ? '⭐ ' : cap ? '👑 ' : ''}${esc(n)}</span>`;
+};
 
 function renderGroups(fresh) {
   if (!groupsOpen()) return;
@@ -1674,16 +1679,18 @@ function renderGroups(fresh) {
   $('#gPoolCount').textContent = pool.length;
   $('#gPool').innerHTML = pool.map(n => gChip(n)).join('') || '<span class="g-hint">Everyone is in a group.</span>';
   $('#gGroups').innerHTML = g.list.map((gr, i) => `
-    <section class="g-card">
-      <h3>Group ${i + 1} <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
+    <section class="g-card${i === pickedGroup ? ' g-picked' : ''}">
+      <h3>${i === pickedGroup ? '🎯 ' : ''}Group ${i + 1} <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
       <div class="g-cap" data-drop="cap:${i}">${gr.captain ? gChip(gr.captain, true, pop(gr.captain)) : '<span class="g-hint">👑 Captain: spin, or drop a name here</span>'}</div>
       <div class="g-mem" data-drop="mem:${i}">${gr.members.map(n => gChip(n, false, pop(n))).join('')}</div>
+      ${i === pickedGroup && (gr.captain || gr.members.length) ? `<button class="btn gold g-spin-person"${spin || pending ? ' disabled' : ''} title="Spin the wheel to pick someone from this group">⭐ Spin for a person in Group ${i + 1}</button>` : ''}
     </section>`).join('');
   $('#gHistory').textContent = g.history.length
     ? `Remembering ${plural(g.history.length, 'earlier set')} of groups, so "Fill the groups" keeps those people apart.` : '';
   $('#gForget').hidden = !g.history.length;
   $('#gSpinCap').disabled = !pool.length || g.list.every(gr => gr.captain) || !!spin || !!pending;
   $('#gFill').disabled = !pool.length || !!spin || !!pending;
+  $('#gSpinGroup').disabled = groupSlices().length < 2 || !!spin || !!pending;
   if (gPicked) $$('.g-chip').forEach(c => c.classList.toggle('picked', norm(c.dataset.name) === norm(gPicked)));
 }
 
@@ -1772,6 +1779,7 @@ $('#gNew').onclick = async () => {
   if (set.length) g.history.unshift(set);
   g.history = g.history.slice(0, GROUP_MEMORY);
   g.list = [];
+  pickedGroup = -1; pickedPerson = '';
   save(); renderGroups();
 };
 $('#gForget').onclick = async () => {
@@ -1779,33 +1787,22 @@ $('#gForget').onclick = async () => {
   G().history = []; save(); renderGroups();
 };
 
-// Captains by spinning: the wheel shows everyone not yet in a group, and the winner captains the next group
-function spinCaptain() {
-  if (spin || pending) return;
-  const g = G(), ros = roster(), pool = groupPool(g, ros);
-  const gi = g.list.findIndex(gr => !gr.captain);
-  if (gi < 0) { toast('Every group has a captain'); return; }
-  if (!pool.length) { toast('Nobody is left to be a captain'); return; }
-  captainSpin = { group: gi };
+// Spins from the board. "Spin for a captain": the wheel shows everyone not yet in a group, and the winner
+// captains the next group. "Spin for a group": the wheel shows the groups, and picks one (to go first, say).
+// Either way the wheel shows for the spin, then the board comes back.
+let pickedGroup = -1; // the group the last "Spin for a group" picked, lit up on the board
+let pickedPerson = ''; // the person the last "Spin for a person" picked from it (normalised), starred
+function boardSpin(kind, items, group) {
+  captainSpin = { kind, group };
   document.body.classList.remove('groups-open'); // show the wheel for the spin
   $('#groupsBtn').textContent = '👥 Groups';
   sizeWheel();
-  slices = pool.map(name => ({ name, idx: [] }));
+  slices = items;
   renderFace();
   startSpin();
   if (!spin) { captainSpin = null; refresh(); showGroups(true); }
 }
-$('#gSpinCap').onclick = spinCaptain;
-function captainChosen(name) {
-  const g = G();
-  let gi = captainSpin.group;
-  captainSpin.landing = true;
-  if (!g.list[gi] || g.list[gi].captain) gi = g.list.findIndex(gr => !gr.captain);
-  if (gi >= 0) g.list[gi].captain = name;
-  save();
-  statusEl.dataset.idle = '0';
-  statusEl.innerHTML = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
-  if (S().celebration !== 'none') fx.start('confetti', 2);
+function backToBoard(fresh, html) {
   setTimeout(() => {
     captainSpin = null;
     winnerSlice = -1;
@@ -1813,9 +1810,77 @@ function captainChosen(name) {
     refresh(); // the wheel goes back to all the names
     document.body.classList.add('groups-open');
     $('#groupsBtn').textContent = '🎡 Wheel';
-    renderGroups([norm(name)]);
-    statusEl.innerHTML = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
+    renderGroups(fresh);
+    statusEl.dataset.idle = '0';
+    statusEl.innerHTML = html;
   }, G().quick ? 1400 : 2600);
+}
+function spinCaptain() {
+  if (spin || pending) return;
+  const g = G(), ros = roster(), pool = groupPool(g, ros);
+  const gi = g.list.findIndex(gr => !gr.captain);
+  if (gi < 0) { toast('Every group has a captain'); return; }
+  if (!pool.length) { toast('Nobody is left to be a captain'); return; }
+  boardSpin('captain', pool.map(name => ({ name, idx: [] })), gi);
+}
+$('#gSpinCap').onclick = spinCaptain;
+function groupSlices() {
+  const g = G();
+  tidyGroups(g, roster());
+  return g.list.map((gr, i) => ({
+    name: gr.captain ? `Group ${i + 1}: ${gr.captain}` : `Group ${i + 1}`, idx: [], group: i,
+    size: (gr.captain ? 1 : 0) + gr.members.length,
+  })).filter(x => x.size); // only groups with someone in them
+}
+function spinGroup() {
+  if (spin || pending) return;
+  const items = groupSlices();
+  if (items.length < 2) { toast('Put people in at least two groups first'); return; }
+  pickedGroup = -1; pickedPerson = '';
+  boardSpin('group', items);
+}
+$('#gSpinGroup').onclick = spinGroup;
+// The second spin: someone from the group that was just picked, captain included
+function spinPerson() {
+  if (spin || pending) return;
+  const g = G();
+  tidyGroups(g, roster());
+  const gr = g.list[pickedGroup];
+  const people = gr ? [gr.captain, ...gr.members].filter(Boolean) : [];
+  if (!people.length) { toast('Spin for a group first'); return; }
+  if (people.length === 1) { pickedPerson = norm(people[0]); renderGroups([pickedPerson]); return; }
+  pickedPerson = '';
+  boardSpin('person', people.map(name => ({ name, idx: [] })), pickedGroup);
+}
+$('#gGroups').addEventListener('click', e => { if (e.target.closest('.g-spin-person')) spinPerson(); });
+function boardSpinLanded(slice) {
+  captainSpin.landing = true;
+  statusEl.dataset.idle = '0';
+  if (captainSpin.kind === 'group') {
+    pickedGroup = slice.group;
+    const html = `🎯 <b>${esc(slice.name)}</b> is picked!`;
+    statusEl.innerHTML = html;
+    if (S().celebration !== 'none') fx.start(S().celebration, Math.min(4, S().celebrationSeconds));
+    backToBoard([], html);
+    return;
+  }
+  if (captainSpin.kind === 'person') {
+    pickedPerson = norm(slice.name);
+    const html = `⭐ <b>${esc(slice.name)}</b> from Group ${captainSpin.group + 1}!`;
+    statusEl.innerHTML = html;
+    if (S().celebration !== 'none') fx.start(S().celebration, Math.min(4, S().celebrationSeconds));
+    backToBoard([pickedPerson], html);
+    return;
+  }
+  const g = G(), name = slice.name;
+  let gi = captainSpin.group;
+  if (!g.list[gi] || g.list[gi].captain) gi = g.list.findIndex(gr => !gr.captain);
+  if (gi >= 0) g.list[gi].captain = name;
+  save();
+  const html = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
+  statusEl.innerHTML = html;
+  if (S().celebration !== 'none') fx.start('confetti', 2);
+  backToBoard([norm(name)], html);
 }
 
 // Drag a name with the mouse, a pen or a finger; or tap it, then tap where it goes
