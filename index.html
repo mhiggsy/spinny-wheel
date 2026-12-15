@@ -194,7 +194,13 @@ body.addin-read #groupsBtn { display: none !important; }
 .g-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 160px; min-width: 0; }
 .g-card.g-picked { border-color: var(--gold, #ffc93c); box-shadow: 0 0 0 2px var(--gold, #ffc93c), 0 0 22px rgba(255, 201, 60, .45); animation: gpop .5s; }
 .g-card h3 { margin: 0; font-size: 1.15rem; color: var(--gold); display: flex; justify-content: space-between; align-items: baseline; }
-.g-card h3 span { color: var(--muted); font-weight: 600; font-size: .85rem; }
+.g-card h3 { gap: 8px; min-width: 0; }
+.g-card h3 > span { color: var(--muted); font-weight: 600; font-size: .85rem; flex-shrink: 0; }
+.g-name { all: unset; cursor: text; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; padding: 0 2px; }
+.g-name i { font-style: normal; font-size: .75em; margin-left: 6px; opacity: .45; transition: opacity .15s; }
+.g-name:hover, .g-name:focus-visible { background: rgba(255,255,255,.08); }
+.g-name:hover i, .g-name:focus-visible i { opacity: .8; }
+.g-name-input { font: inherit; color: var(--gold); background: rgba(0,0,0,.25); border: 1px solid var(--gold); border-radius: 6px; padding: 0 6px; min-width: 0; width: 100%; }
 .g-cap { min-height: 46px; border-radius: 10px; border: 1px dashed rgba(255,210,63,.55); display: flex; align-items: center; padding: 4px 6px; min-width: 0; }
 .g-hint { color: var(--muted); font-size: .9rem; }
 .g-mem { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 64px; border-radius: 10px; padding: 4px; }
@@ -1564,6 +1570,7 @@ function watchSlides(on) {
 }
 document.addEventListener('keydown', e => {
   if (!inShow() || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.target.closest && e.target.closest('input, textarea')) return; // typing a group's name
   if (!$('#importModal').classList.contains('hidden') || !$('#askModal').classList.contains('hidden')) return;
   const next = SHOW_NEXT.includes(e.key), back = SHOW_BACK.includes(e.key);
   if (!next && !back) return;
@@ -1623,8 +1630,11 @@ function G() {
   g.list.length = g.count;
   g.history = (Array.isArray(g.history) ? g.history : []).filter(Array.isArray).slice(0, GROUP_MEMORY);
   g.quick = !!g.quick;
+  // The groups' own names, by position. Kept apart from the list, so they stay through New groups.
+  g.names = (Array.isArray(g.names) ? g.names : []).slice(0, 20).map(n => (typeof n === 'string' ? clean(n).slice(0, 40) : ''));
   return g;
 }
+const groupName = (g, i) => g.names[i] || `Group ${i + 1}`;
 // Everyone on the wheel, once each (the first spelling of each name)
 function roster() {
   const m = new Map();
@@ -1680,10 +1690,10 @@ function renderGroups(fresh) {
   $('#gPool').innerHTML = pool.map(n => gChip(n)).join('') || '<span class="g-hint">Everyone is in a group.</span>';
   $('#gGroups').innerHTML = g.list.map((gr, i) => `
     <section class="g-card${i === pickedGroup ? ' g-picked' : ''}">
-      <h3>${i === pickedGroup ? '🎯 ' : ''}Group ${i + 1} <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
+      <h3><button class="g-name" data-rename="${i}" title="Click to rename this group">${i === pickedGroup ? '🎯 ' : ''}${esc(groupName(g, i))}<i>✏️</i></button> <span>${plural((gr.captain ? 1 : 0) + gr.members.length, 'person').replace('persons', 'people')}</span></h3>
       <div class="g-cap" data-drop="cap:${i}">${gr.captain ? gChip(gr.captain, true, pop(gr.captain)) : '<span class="g-hint">👑 Captain: spin, or drop a name here</span>'}</div>
       <div class="g-mem" data-drop="mem:${i}">${gr.members.map(n => gChip(n, false, pop(n))).join('')}</div>
-      ${i === pickedGroup && (gr.captain || gr.members.length) ? `<button class="btn gold g-spin-person"${spin || pending ? ' disabled' : ''} title="Spin the wheel to pick someone from Group ${i + 1}">⭐ Spin for a person</button>` : ''}
+      ${i === pickedGroup && (gr.captain || gr.members.length) ? `<button class="btn gold g-spin-person"${spin || pending ? ' disabled' : ''} title="Spin the wheel to pick someone from ${esc(groupName(g, i))}">⭐ Spin for a person</button>` : ''}
     </section>`).join('');
   $('#gHistory').textContent = g.history.length
     ? `Remembering ${plural(g.history.length, 'earlier set')} of groups, so "Fill the groups" keeps those people apart.` : '';
@@ -1828,7 +1838,7 @@ function groupSlices() {
   const g = G();
   tidyGroups(g, roster());
   return g.list.map((gr, i) => ({
-    name: gr.captain ? `Group ${i + 1}: ${gr.captain}` : `Group ${i + 1}`, idx: [], group: i,
+    name: gr.captain ? `${groupName(g, i)}: ${gr.captain}` : groupName(g, i), idx: [], group: i, label: groupName(g, i),
     size: (gr.captain ? 1 : 0) + gr.members.length,
   })).filter(x => x.size); // only groups with someone in them
 }
@@ -1852,13 +1862,49 @@ function spinPerson() {
   pickedPerson = '';
   boardSpin('person', people.map(name => ({ name, idx: [] })), pickedGroup);
 }
-$('#gGroups').addEventListener('click', e => { if (e.target.closest('.g-spin-person')) spinPerson(); });
+$('#gGroups').addEventListener('click', e => {
+  if (e.target.closest('.g-spin-person')) { spinPerson(); return; }
+  const btn = e.target.closest('.g-name');
+  if (btn && !spin) renameGroup(+btn.dataset.rename, btn);
+});
+// Click a group's title to rename it. Enter or clicking away keeps the name; Esc leaves it as it was;
+// an empty name goes back to "Group N".
+function renameGroup(i, btn) {
+  const g = G();
+  const input = document.createElement('input');
+  input.className = 'g-name-input';
+  input.maxLength = 40;
+  input.value = g.names[i] || '';
+  input.placeholder = `Group ${i + 1}`;
+  input.setAttribute('aria-label', `Name for group ${i + 1}`);
+  btn.replaceWith(input);
+  input.focus(); input.select();
+  let done = false;
+  const finish = keep => {
+    if (done) return;
+    done = true;
+    if (keep) {
+      const g = G();
+      while (g.names.length <= i) g.names.push('');
+      g.names[i] = clean(input.value).slice(0, 40);
+      while (g.names.length && !g.names[g.names.length - 1]) g.names.pop();
+      save();
+    }
+    renderGroups();
+  };
+  input.addEventListener('keydown', e => {
+    e.stopPropagation(); // so Space, Enter and Esc don't spin or close the board
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
 function boardSpinLanded(slice) {
   captainSpin.landing = true;
   statusEl.dataset.idle = '0';
   if (captainSpin.kind === 'group') {
     pickedGroup = slice.group;
-    const html = `🎯 <b>${esc(slice.name)}</b> is picked!`;
+    const html = `🎯 <b>${esc(slice.label || slice.name)}</b> is picked!`;
     statusEl.innerHTML = html;
     if (S().celebration !== 'none') fx.start(S().celebration, Math.min(4, S().celebrationSeconds));
     backToBoard([], html);
@@ -1866,7 +1912,7 @@ function boardSpinLanded(slice) {
   }
   if (captainSpin.kind === 'person') {
     pickedPerson = norm(slice.name);
-    const html = `⭐ <b>${esc(slice.name)}</b> from Group ${captainSpin.group + 1}!`;
+    const html = `⭐ <b>${esc(slice.name)}</b> from ${esc(groupName(G(), captainSpin.group))}!`;
     statusEl.innerHTML = html;
     if (S().celebration !== 'none') fx.start(S().celebration, Math.min(4, S().celebrationSeconds));
     backToBoard([pickedPerson], html);
@@ -1877,7 +1923,7 @@ function boardSpinLanded(slice) {
   if (!g.list[gi] || g.list[gi].captain) gi = g.list.findIndex(gr => !gr.captain);
   if (gi >= 0) g.list[gi].captain = name;
   save();
-  const html = `👑 <b>${esc(name)}</b> is captain of Group ${gi + 1}`;
+  const html = `👑 <b>${esc(name)}</b> is captain of ${esc(groupName(g, gi))}`;
   statusEl.innerHTML = html;
   if (S().celebration !== 'none') fx.start('confetti', 2);
   backToBoard([norm(name)], html);
